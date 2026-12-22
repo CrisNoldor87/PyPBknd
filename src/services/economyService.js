@@ -295,7 +295,7 @@ export async function getEconomySnapshot({ forceRefresh = false } = {}) {
           error: trmResult.reason?.message,
         };
 
-  let currencies = [];
+  let currencies;
   try {
     currencies = await fetchCurrencies(trm.value);
   } catch {
