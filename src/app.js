@@ -5,13 +5,28 @@ import morgan from 'morgan';
 import { env } from './config/env.js';
 import routes from './routes/index.js';
 
+function parseAllowedOrigins(rawOrigin) {
+  return String(rawOrigin || '')
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+}
+
 export function createApp() {
   const app = express();
+  const allowedOrigins = parseAllowedOrigins(env.corsOrigin);
 
   app.use(helmet());
   app.use(
     cors({
-      origin: env.corsOrigin.split(',').map((o) => o.trim()),
+      origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        const normalized = origin.replace(/\/+$/, '');
+        if (!allowedOrigins.length || allowedOrigins.includes('*') || allowedOrigins.includes(normalized)) {
+          return callback(null, true);
+        }
+        return callback(null, false);
+      },
       credentials: true,
     })
   );
@@ -21,12 +36,15 @@ export function createApp() {
   app.get('/', (req, res) => {
     res.json({
       name: 'PyP Lounge API',
-      description: 'Pico y Placa Colombia (énfasis en San Juan de Pasto), clima e indicadores económicos.',
+      description:
+        'Pico y Placa Colombia (énfasis en San Juan de Pasto), clima e indicadores económicos.',
       docs: '/api/health',
     });
   });
 
+  // Ruta canónica /api y alias raíz para compatibilidad si VITE_API_URL omite /api
   app.use('/api', routes);
+  app.use('/', routes);
 
   // 404
   app.use((req, res) => {
