@@ -9,6 +9,15 @@ const timeWindowSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const suspensionSchema = new mongoose.Schema(
+  {
+    from: { type: String, required: true }, // YYYY-MM-DD (inclusive)
+    to: { type: String, required: true }, // YYYY-MM-DD (inclusive)
+    reason: { type: String, default: 'Suspensión temporal decretada' },
+  },
+  { _id: false }
+);
+
 const restrictionRuleSchema = new mongoose.Schema(
   {
     citySlug: { type: String, required: true, index: true, lowercase: true, trim: true },
@@ -38,6 +47,12 @@ const restrictionRuleSchema = new mongoose.Schema(
       type: [timeWindowSchema],
       default: [],
     },
+    // Opcional: sobrescribir franjas horarias por día de la semana (ej. "6": [{ start: "09:00", end: "13:00" }])
+    timeWindowsByDay: {
+      type: Map,
+      of: [timeWindowSchema],
+      default: undefined,
+    },
     // Para patternType === 'weekday_map': { "1": [1,2], "2": [3,4], ... }
     weekdayDigits: {
       type: Map,
@@ -62,6 +77,11 @@ const restrictionRuleSchema = new mongoose.Schema(
     saturdayMirrorsMonday: { type: Boolean, default: false },
     exemptOnHolidays: { type: Boolean, default: true },
     exemptOnWeekends: { type: Boolean, default: true },
+    // Suspensiones temporales oficiales (ej. fin de año, decretos especiales)
+    suspensions: {
+      type: [suspensionSchema],
+      default: [],
+    },
     decreeCode: { type: String, default: '' },
     validFrom: { type: String, default: '2026-01-01' },
     validTo: { type: String, default: null },

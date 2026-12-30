@@ -2,14 +2,17 @@ import cron from 'node-cron';
 import { env } from '../config/env.js';
 import { getEconomySnapshot } from './economyService.js';
 import { getWeatherForCity } from './weatherService.js';
-import { listCities } from './dataRepository.js';
+import { listCities, invalidateDataCache } from './dataRepository.js';
+
+const scheduledTasks = [];
 
 export async function runFullSync() {
   const startedAt = new Date().toISOString();
+  invalidateDataCache();
   const economy = await getEconomySnapshot({ forceRefresh: true });
 
   // Priorizar Pasto y ciudades principales para no saturar APIs
-  const { cities } = await listCities();
+  const { cities } = await listCities({ forceRefresh: true });
   const priority = cities.slice(0, 4);
   const weatherResults = await Promise.allSettled(
     priority.map((city) => getWeatherForCity(city, { forceRefresh: true }))
@@ -30,7 +33,7 @@ export function startScheduledJobs() {
   }
 
   // Clima de ciudades prioritarias cada 30 minutos
-  cron.schedule('*/30 * * * *', async () => {
+  const weatherTask = cron.schedule('*/30 * * * *', async () => {
     try {
       const { cities } = await listCities();
       const pasto = cities.find((c) => c.slug === 'pasto');
@@ -41,7 +44,7 @@ export function startScheduledJobs() {
   });
 
   // Indicadores económicos y TRM cada 3 horas
-  cron.schedule('0 */3 * * *', async () => {
+  const economyTask = cron.schedule('0 */3 * * *', async () => {
     try {
       await getEconomySnapshot({ forceRefresh: true });
       console.log('[Cron] Indicadores económicos actualizados');
@@ -50,5 +53,17 @@ export function startScheduledJobs() {
     }
   });
 
+  scheduledTasks.push(weatherTask, economyTask);
   console.log('[Cron] Jobs activos: clima Pasto (30 min) y economía/TRM (3 h)');
+}
+
+export function stopScheduledJobs() {
+  while (scheduledTasks.length) {
+    const task = scheduledTasks.pop();
+    try {
+      task.stop();
+    } catch {
+      // ignore
+    }
+  }
 }

@@ -327,6 +327,13 @@ export const SEED_RULES = [
     },
     exemptOnHolidays: true,
     exemptOnWeekends: true,
+    suspensions: [
+      {
+        from: '2026-12-23',
+        to: '2027-01-11',
+        reason: 'Suspensión temporal de fin de año decretada por la Alcaldía de Medellín',
+      },
+    ],
     decreeCode: 'Rotación 2S 2026 (desde 3 ago)',
     validFrom: '2026-08-03',
     notes: 'Confirma posibles suspensiones temporales de fin de año en la Secretaría de Movilidad de Medellín y Valle de Aburrá (suspensión anunciada desde 23 dic 2026 hasta enero 2027).',
@@ -351,6 +358,13 @@ export const SEED_RULES = [
     },
     exemptOnHolidays: true,
     exemptOnWeekends: true,
+    suspensions: [
+      {
+        from: '2026-12-23',
+        to: '2027-01-11',
+        reason: 'Suspensión temporal de fin de año decretada por la Alcaldía de Medellín',
+      },
+    ],
     decreeCode: 'Rotación 2S 2026 (desde 3 ago)',
     validFrom: '2026-08-03',
     notes: 'Atención: en Medellín las motos se evalúan con el PRIMER dígito numérico de la placa. Verifica suspensión temporal de temporada decembrina.',
@@ -404,6 +418,13 @@ export const SEED_RULES = [
     },
     exemptOnHolidays: true,
     exemptOnWeekends: true,
+    suspensions: [
+      {
+        from: '2026-12-28',
+        to: '2027-01-11',
+        reason: 'Suspensión temporal decembrina decretada por la Dirección de Tránsito',
+      },
+    ],
     decreeCode: 'Resolución 854 · Q4 2026',
     validFrom: '2026-10-01',
     validTo: '2026-12-31',

@@ -1,3 +1,4 @@
+import { env } from '../config/env.js';
 import { getHolidayInfo } from './holidayService.js';
 
 const DAY_NAMES = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
@@ -57,17 +58,36 @@ function getMondayUtc(dateStr) {
   return d;
 }
 
-function toPlainMap(weekdayDigits) {
-  if (!weekdayDigits) return {};
-  if (weekdayDigits instanceof Map) {
-    return Object.fromEntries(weekdayDigits.entries());
+function toPlainMap(maybeMap) {
+  if (!maybeMap) return {};
+  if (maybeMap instanceof Map) {
+    return Object.fromEntries(maybeMap.entries());
   }
-  return weekdayDigits;
+  return maybeMap;
 }
 
 function timeToMinutes(hhmm) {
   const [h, m] = hhmm.split(':').map(Number);
   return h * 60 + m;
+}
+
+function resolveTimeWindows(rule, dow) {
+  const byDay = toPlainMap(rule.timeWindowsByDay);
+  const custom = byDay[String(dow)];
+  if (Array.isArray(custom) && custom.length) {
+    return custom;
+  }
+  return rule.timeWindows || [];
+}
+
+function findActiveSuspension(rule, targetDate) {
+  const suspensions = rule.suspensions || [];
+  for (const s of suspensions) {
+    if (s?.from && s?.to && targetDate >= s.from && targetDate <= s.to) {
+      return s;
+    }
+  }
+  return null;
 }
 
 function getDigitsForRuleOnDate(rule, dateStr) {
@@ -147,11 +167,28 @@ function computeLiveWindowStatus(timeWindows, dateStr, nowInfo, hasDigits) {
   };
 }
 
+export function computeC14PenaltyEstimate() {
+  const estimatedCop = Math.round(env.c14UvbFactor * env.uvbCop);
+  const discount50Cop = Math.round(estimatedCop * 0.5);
+  const discount25Cop = Math.round(estimatedCop * 0.75);
+  return {
+    code: 'C.14',
+    smldvCount: 15,
+    uvbCount: env.c14UvbFactor,
+    uvbCop: env.uvbCop,
+    estimatedCop,
+    discount50Cop,
+    discount25Cop,
+    note: `Comparendo C.14 (~$${estimatedCop.toLocaleString('es-CO')} COP, equivalente a ${env.c14UvbFactor} UVB) e inmovilización del vehículo según el Código Nacional de Tránsito.`,
+  };
+}
+
 export function evaluateRuleForDate(rule, dateStr = null, nowInfo = getBogotaNow()) {
   const targetDate = dateStr || nowInfo.dateStr;
   const dateObj = parseDateStr(targetDate);
   const dow = dateObj.getUTCDay();
   const holiday = getHolidayInfo(targetDate);
+  const resolvedWindows = resolveTimeWindows(rule, dow);
 
   const base = {
     ruleId: rule._id ? String(rule._id) : undefined,
@@ -165,7 +202,7 @@ export function evaluateRuleForDate(rule, dateStr = null, nowInfo = getBogotaNow
     dayName: DAY_NAMES[dow],
     dayOfWeek: dow,
     holiday: holiday ? holiday.name : null,
-    timeWindows: rule.timeWindows || [],
+    timeWindows: resolvedWindows,
     decreeCode: rule.decreeCode || '',
     validFrom: rule.validFrom || null,
     validTo: rule.validTo || null,
@@ -175,8 +212,47 @@ export function evaluateRuleForDate(rule, dateStr = null, nowInfo = getBogotaNow
     dataStatus: rule.dataStatus || 'reference_seed',
     lastVerifiedAt: rule.lastVerifiedAt || null,
     saturdayMirrorsMonday: Boolean(rule.saturdayMirrorsMonday),
+    ruleStatus: 'active',
+    suspensionReason: null,
   };
 
+  // 1. Verificar vigencia del decreto (validFrom / validTo)
+  if (rule.validFrom && targetDate < rule.validFrom) {
+    return {
+      ...base,
+      applies: false,
+      restrictedDigits: [],
+      ruleStatus: 'not_yet_active',
+      statusCode: 'NOT_YET_ACTIVE',
+      statusLabel: `Decreto inicia el ${rule.validFrom}`,
+    };
+  }
+  if (rule.validTo && targetDate > rule.validTo) {
+    return {
+      ...base,
+      applies: false,
+      restrictedDigits: [],
+      ruleStatus: 'expired',
+      statusCode: 'DECREE_EXPIRED',
+      statusLabel: `Decreto vencido (${rule.validTo}) — confirmar nueva rotación`,
+    };
+  }
+
+  // 2. Verificar suspensiones temporales decretadas
+  const suspension = findActiveSuspension(rule, targetDate);
+  if (suspension) {
+    return {
+      ...base,
+      applies: false,
+      restrictedDigits: [],
+      ruleStatus: 'suspended',
+      suspensionReason: suspension.reason || 'Suspensión temporal',
+      statusCode: 'SUSPENDED',
+      statusLabel: `Suspendido — ${suspension.reason || 'Medida levantada temporalmente'}`,
+    };
+  }
+
+  // 3. Festivos nacionales
   if (holiday && rule.exemptOnHolidays) {
     return {
       ...base,
@@ -187,6 +263,7 @@ export function evaluateRuleForDate(rule, dateStr = null, nowInfo = getBogotaNow
     };
   }
 
+  // 4. Días activos
   const isDayActive = (rule.activeDays || [1, 2, 3, 4, 5]).includes(dow);
   if (!isDayActive) {
     const isWeekend = dow === 0 || dow === 6;
@@ -201,7 +278,7 @@ export function evaluateRuleForDate(rule, dateStr = null, nowInfo = getBogotaNow
 
   const digits = getDigitsForRuleOnDate(rule, targetDate);
   const applies = digits.length > 0;
-  const liveStatus = computeLiveWindowStatus(rule.timeWindows, targetDate, nowInfo, applies);
+  const liveStatus = computeLiveWindowStatus(resolvedWindows, targetDate, nowInfo, applies);
 
   return {
     ...base,
@@ -225,8 +302,7 @@ export function extractEvaluatedDigit(plate, digitPosition = 'last') {
   return { cleaned, digit };
 }
 
-export function checkPlateAgainstRule(rule, plate, dateStr = null) {
-  const nowInfo = getBogotaNow();
+export function checkPlateAgainstRule(rule, plate, dateStr = null, nowInfo = getBogotaNow()) {
   const evaluation = evaluateRuleForDate(rule, dateStr || nowInfo.dateStr, nowInfo);
   const { cleaned, digit } = extractEvaluatedDigit(plate, rule.digitPosition);
 
@@ -239,9 +315,9 @@ export function checkPlateAgainstRule(rule, plate, dateStr = null) {
 
   const isRestricted = evaluation.applies && evaluation.restrictedDigits.includes(digit);
 
-  // Próximo día con restricción en los siguientes 14 días
+  // Próximo día con restricción en los siguientes 21 días
   let nextRestrictedDate = null;
-  for (let offset = 1; offset <= 14; offset++) {
+  for (let offset = 1; offset <= 21; offset++) {
     const nextDate = addDaysToDateStr(evaluation.date, offset);
     const nextEval = evaluateRuleForDate(rule, nextDate, nowInfo);
     if (nextEval.applies && nextEval.restrictedDigits.includes(digit)) {
@@ -267,10 +343,6 @@ export function checkPlateAgainstRule(rule, plate, dateStr = null) {
         : 'Sin restricción',
     evaluation,
     nextRestrictedDate,
-    penaltyEstimate: {
-      code: 'C.14',
-      smldvCount: 15,
-      note: 'Multa de 15 SMLDV e inmovilización del vehículo según el Código Nacional de Tránsito.',
-    },
+    penaltyEstimate: computeC14PenaltyEstimate(),
   };
 }

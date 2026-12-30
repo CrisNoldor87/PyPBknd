@@ -14,31 +14,54 @@ import {
   triggerSync,
 } from '../controllers/infoController.js';
 import { requireAdminKey } from '../middleware/adminAuth.js';
+import { adminApiLimiter } from '../middleware/rateLimit.js';
+import {
+  validateQuery,
+  validateParams,
+  validateBody,
+  checkPlateQuerySchema,
+  scheduleQuerySchema,
+  yearParamSchema,
+  upsertRuleBodySchema,
+} from '../middleware/validate.js';
 import { isDbConnected } from '../config/db.js';
 import { getBogotaNow } from '../services/pypEngine.js';
+import { getRepositoryCacheStats } from '../services/dataRepository.js';
+import { getEconomyFreshness } from '../services/economyService.js';
 
 const router = Router();
+const STARTED_AT = Date.now();
 
 router.get('/health', (req, res) => {
   res.json({
     service: 'PyP Lounge API',
+    version: '1.1.0',
     status: 'ok',
+    uptimeSeconds: Math.round((Date.now() - STARTED_AT) / 1000),
     mongoConnected: isDbConnected(),
+    cache: getRepositoryCacheStats(),
+    economy: getEconomyFreshness(),
     now: getBogotaNow(),
   });
 });
 
 router.get('/cities', getCities);
 router.get('/cities/:slug', getCityDetail);
-router.get('/cities/:slug/check', checkPlate);
-router.get('/cities/:slug/schedule', getCitySchedule);
+router.get('/cities/:slug/check', validateQuery(checkPlateQuerySchema), checkPlate);
+router.get('/cities/:slug/schedule', validateQuery(scheduleQuerySchema), getCitySchedule);
 
 router.get('/weather/:slug', getWeather);
 router.get('/economy', getEconomy);
-router.get('/holidays/:year', getHolidays);
+router.get('/holidays/:year', validateParams(yearParamSchema), getHolidays);
 router.get('/events/pasto', getPastoEvents);
 
-router.post('/admin/rules', requireAdminKey, upsertRule);
-router.post('/admin/sync', requireAdminKey, triggerSync);
+router.post(
+  '/admin/rules',
+  adminApiLimiter,
+  requireAdminKey,
+  validateBody(upsertRuleBodySchema),
+  upsertRule
+);
+router.post('/admin/sync', adminApiLimiter, requireAdminKey, triggerSync);
 
 export default router;

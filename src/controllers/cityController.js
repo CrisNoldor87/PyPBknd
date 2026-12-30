@@ -1,4 +1,9 @@
-import { listCities, getCityBySlug, listRulesForCity } from '../services/dataRepository.js';
+import {
+  listCities,
+  listAllActiveRulesGrouped,
+  getCityBySlug,
+  listRulesForCity,
+} from '../services/dataRepository.js';
 import {
   getBogotaNow,
   addDaysToDateStr,
@@ -10,18 +15,19 @@ import { getWeatherForCity } from '../services/weatherService.js';
 export async function getCities(req, res, next) {
   try {
     const nowInfo = getBogotaNow();
-    const { cities, dataSource } = await listCities();
+    const [{ cities, dataSource }, { grouped }] = await Promise.all([
+      listCities(),
+      listAllActiveRulesGrouped(),
+    ]);
 
-    const enriched = await Promise.all(
-      cities.map(async (city) => {
-        const { rules } = await listRulesForCity(city.slug);
-        const today = rules.map((r) => evaluateRuleForDate(r, nowInfo.dateStr, nowInfo));
-        return {
-          ...city,
-          todaySummary: today,
-        };
-      })
-    );
+    const enriched = cities.map((city) => {
+      const rules = grouped.get(city.slug) || [];
+      const today = rules.map((r) => evaluateRuleForDate(r, nowInfo.dateStr, nowInfo));
+      return {
+        ...city,
+        todaySummary: today,
+      };
+    });
 
     res.json({
       now: nowInfo,
@@ -43,7 +49,11 @@ export async function getCityDetail(req, res, next) {
     }
 
     const nowInfo = getBogotaNow();
-    const { rules } = await listRulesForCity(city.slug);
+    const [{ rules }, weather] = await Promise.all([
+      listRulesForCity(city.slug),
+      getWeatherForCity(city),
+    ]);
+
     const today = rules.map((r) => evaluateRuleForDate(r, nowInfo.dateStr, nowInfo));
 
     const upcoming = [];
@@ -54,8 +64,6 @@ export async function getCityDetail(req, res, next) {
         items: rules.map((r) => evaluateRuleForDate(r, dateStr, nowInfo)),
       });
     }
-
-    const weather = await getWeatherForCity(city);
 
     res.json({
       now: nowInfo,
@@ -73,11 +81,7 @@ export async function getCityDetail(req, res, next) {
 export async function checkPlate(req, res, next) {
   try {
     const { slug } = req.params;
-    const { plate, vehicleType = 'particular', date } = req.query;
-
-    if (!plate) {
-      return res.status(400).json({ error: 'El parámetro query "plate" es obligatorio.' });
-    }
+    const { plate, vehicleType, date } = req.validatedQuery || req.query;
 
     const { city } = await getCityBySlug(slug);
     if (!city) {
@@ -85,8 +89,7 @@ export async function checkPlate(req, res, next) {
     }
 
     const { rules } = await listRulesForCity(city.slug);
-    const rule =
-      rules.find((r) => r.vehicleType === vehicleType) || rules[0];
+    const rule = rules.find((r) => r.vehicleType === vehicleType) || rules[0];
 
     if (!rule) {
       return res.status(404).json({
@@ -111,8 +114,9 @@ export async function checkPlate(req, res, next) {
 export async function getCitySchedule(req, res, next) {
   try {
     const { slug } = req.params;
-    const days = Math.min(Math.max(Number(req.query.days || 14), 1), 31);
-    const vehicleType = req.query.vehicleType || null;
+    const query = req.validatedQuery || req.query;
+    const days = Math.min(Math.max(Number(query.days || 14), 1), 31);
+    const vehicleType = query.vehicleType || null;
 
     const { city } = await getCityBySlug(slug);
     if (!city) {

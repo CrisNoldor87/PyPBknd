@@ -1,4 +1,4 @@
-import { getCityBySlug } from '../services/dataRepository.js';
+import { getCityBySlug, invalidateDataCache } from '../services/dataRepository.js';
 import { getWeatherForCity } from '../services/weatherService.js';
 import { getEconomySnapshot } from '../services/economyService.js';
 import { getColombianHolidays } from '../services/holidayService.js';
@@ -32,7 +32,7 @@ export async function getEconomy(req, res, next) {
 }
 
 export function getHolidays(req, res) {
-  const year = Number(req.params.year || new Date().getFullYear());
+  const year = req.validatedParams?.year ?? Number(req.params.year || new Date().getFullYear());
   if (!Number.isInteger(year) || year < 2000 || year > 2100) {
     return res.status(400).json({ error: 'Año inválido.' });
   }
@@ -67,13 +67,7 @@ export async function upsertRule(req, res, next) {
       });
     }
 
-    const payload = req.body;
-    if (!payload?.citySlug || !payload?.vehicleType || !payload?.patternType) {
-      return res.status(400).json({
-        error: 'Campos obligatorios: citySlug, vehicleType, patternType.',
-      });
-    }
-
+    const payload = req.validatedBody || req.body;
     const updated = await RestrictionRule.findOneAndUpdate(
       { citySlug: payload.citySlug.toLowerCase(), vehicleType: payload.vehicleType },
       {
@@ -87,6 +81,7 @@ export async function upsertRule(req, res, next) {
       { upsert: true, new: true, runValidators: true }
     );
 
+    invalidateDataCache();
     res.json({ ok: true, rule: updated });
   } catch (error) {
     next(error);

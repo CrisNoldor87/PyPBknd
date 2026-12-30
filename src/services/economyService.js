@@ -1,11 +1,14 @@
 import { env } from '../config/env.js';
 import { isDbConnected } from '../config/db.js';
 import { EconomicSnapshot } from '../models/EconomicSnapshot.js';
+import { getBogotaNow, computeC14PenaltyEstimate } from './pypEngine.js';
 
 const CACHE_TTL_MS = 3 * 60 * 60 * 1000; // 3 horas
+const BANREP_SDMX_BASE = 'https://totoro.banrep.gov.co/sdmx/rest/data/BANREP.CIE';
+
 let memorySnapshot = null;
 
-async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 8000) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -13,10 +16,15 @@ async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 8000) {
     if (!response.ok) {
       throw new Error(`HTTP ${response.status} en ${url}`);
     }
-    return await response.json();
+    return response;
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 8000) {
+  const response = await fetchWithTimeout(url, options, timeoutMs);
+  return response.json();
 }
 
 async function fetchOfficialTrm() {
@@ -29,7 +37,6 @@ async function fetchOfficialTrm() {
     throw new Error('Respuesta vacía de datos.gov.co TRM');
   }
 
-  // Ordenar de más antigua a más reciente para la gráfica
   const parsed = rows
     .map((r) => ({
       date: String(r.vigenciadesde || '').slice(0, 10),
@@ -54,6 +61,98 @@ async function fetchOfficialTrm() {
     isLive: true,
     history: [...parsed].reverse().map(({ date, value }) => ({ date, value })),
   };
+}
+
+/**
+ * Parsea la observación más reciente de una respuesta SDMX GenericData XML del Banco de la República.
+ */
+export function parseBanrepSdmxSeries(xml, matchFilters = {}) {
+  const seriesMatches = xml.matchAll(/<generic:Series>([\s\S]*?)<\/generic:Series>/g);
+  for (const match of seriesMatches) {
+    const body = match[1];
+    const keys = {};
+    for (const kv of body.matchAll(/<generic:Value\s+id="([^"]+)"\s+value="([^"]+)"/g)) {
+      keys[kv[1]] = kv[2];
+    }
+
+    const matchesAll = Object.entries(matchFilters).every(([k, v]) => keys[k] === v);
+    if (!matchesAll) continue;
+
+    const period = (body.match(/<generic:ObsDimension[^>]*value="([^"]+)"/) || [])[1] || null;
+    const rawVal = (body.match(/<generic:ObsValue[^>]*value="([^"]+)"/) || [])[1] || null;
+    const numericValue = rawVal !== null ? Number(rawVal) : null;
+    if (Number.isFinite(numericValue)) {
+      return { period, numericValue };
+    }
+  }
+  return null;
+}
+
+async function fetchBanrepFlow(flowId, filters, customUrl = '') {
+  const today = getBogotaNow().dateStr;
+  const url =
+    customUrl ||
+    `${BANREP_SDMX_BASE},${flowId},1.0/all?endPeriod=${today}&lastNObservations=1&detail=dataonly`;
+  const response = await fetchWithTimeout(url, {}, 12000);
+  const xml = await response.text();
+  return parseBanrepSdmxSeries(xml, filters);
+}
+
+async function fetchNationalIndicators() {
+  const c14 = computeC14PenaltyEstimate();
+
+  const [tpmRes, uvrRes, dtfRes] = await Promise.allSettled([
+    fetchBanrepFlow('DF_TPM', { FREQ: 'D', UNIT_MEASURE: 'PA' }, env.banrepTpmUrl),
+    fetchBanrepFlow('DF_UVR', { FREQ: 'D', UNIT_MEASURE: 'CRVU' }, env.banrepUvrUrl),
+    fetchBanrepFlow('DF_DTF', { FREQ: 'D', UNIT_MEASURE: 'PA' }, env.banrepDtfUrl),
+  ]);
+
+  const tpm = tpmRes.status === 'fulfilled' ? tpmRes.value : null;
+  const uvr = uvrRes.status === 'fulfilled' ? uvrRes.value : null;
+  const dtf = dtfRes.status === 'fulfilled' ? dtfRes.value : null;
+
+  return [
+    {
+      code: 'TPM',
+      name: 'Tasa de Política Monetaria',
+      value: tpm ? `${tpm.numericValue.toFixed(2)}% E.A.` : 'No disponible',
+      numericValue: tpm ? tpm.numericValue : null,
+      unit: '% E.A.',
+      period: tpm?.period || 'BanRep SDMX',
+      source: 'Banco de la República (SDMX)',
+      status: tpm ? 'live' : 'unavailable',
+    },
+    {
+      code: 'UVR',
+      name: 'Unidad de Valor Real',
+      value: uvr ? `$${uvr.numericValue.toFixed(4)}` : 'No disponible',
+      numericValue: uvr ? uvr.numericValue : null,
+      unit: 'COP',
+      period: uvr?.period || 'BanRep SDMX',
+      source: 'Banco de la República (SDMX)',
+      status: uvr ? 'live' : 'unavailable',
+    },
+    {
+      code: 'DTF',
+      name: 'DTF (CDT 90 días)',
+      value: dtf ? `${dtf.numericValue.toFixed(2)}% E.A.` : 'No disponible',
+      numericValue: dtf ? dtf.numericValue : null,
+      unit: '% E.A.',
+      period: dtf?.period || 'BanRep SDMX',
+      source: 'Banco de la República (SDMX)',
+      status: dtf ? 'live' : 'unavailable',
+    },
+    {
+      code: 'C14',
+      name: 'Comparendo Pico y Placa (C.14)',
+      value: `$${c14.estimatedCop.toLocaleString('es-CO')}`,
+      numericValue: c14.estimatedCop,
+      unit: `${c14.uvbCount} UVB + inmovilización`,
+      period: 'Tarifa 2026 (Ley 2294)',
+      source: `Código Nacional de Tránsito · UVB $${c14.uvbCop.toLocaleString('es-CO')}`,
+      status: 'statutory',
+    },
+  ];
 }
 
 async function fetchCurrencies(trmValue) {
@@ -112,54 +211,7 @@ async function fetchCrypto() {
   ];
 }
 
-// Indicadores estructurales/referenciales de Colombia (con adaptador listo para BanRep SDMX)
-function getNationalIndicatorsReference() {
-  return [
-    {
-      code: 'TPM',
-      name: 'Tasa de Política Monetaria',
-      value: 'Consultar BanRep',
-      numericValue: null,
-      unit: '% E.A.',
-      period: 'Referencia SDMX',
-      source: 'Banco de la República (SDMX)',
-      status: 'adapter_ready',
-    },
-    {
-      code: 'UVR',
-      name: 'Unidad de Valor Real',
-      value: 'Consultar BanRep',
-      numericValue: null,
-      unit: 'COP',
-      period: 'Serie diaria SDMX',
-      source: 'Banco de la República (SDMX)',
-      status: 'adapter_ready',
-    },
-    {
-      code: 'DTF',
-      name: 'DTF (CDT 90 días)',
-      value: 'Consultar BanRep',
-      numericValue: null,
-      unit: '% E.A.',
-      period: 'Serie semanal SDMX',
-      source: 'Banco de la República (SDMX)',
-      status: 'adapter_ready',
-    },
-    {
-      code: 'C14',
-      name: 'Comparendo Pico y Placa (C.14)',
-      value: '15 SMLDV',
-      numericValue: 15,
-      unit: 'SMLDV + inmovilización',
-      period: 'Código Nacional de Tránsito',
-      source: 'Ley 769 / Decreto local',
-      status: 'statutory',
-    },
-  ];
-}
-
 async function fetchGlobalCommodities() {
-  // Si se configura TWELVE_DATA_API_KEY, se habilita lectura en vivo de Brent/Oro/S&P
   if (env.twelveDataApiKey) {
     try {
       const url = `https://api.twelvedata.com/quote?symbol=BZ=F,XAU/USD,SPX&apikey=${env.twelveDataApiKey}`;
@@ -200,22 +252,42 @@ async function fetchGlobalCommodities() {
           status: 'live',
         },
         {
-          code: 'CAFE',
-          name: 'Café Arábica / FNC',
-          value: 'Configurar fuente FNC',
-          numericValue: null,
-          unit: 'COP/carga 125kg',
+          code: 'SMMLV',
+          name: 'Salario Mínimo 2026',
+          value: `$${env.smmlvCop.toLocaleString('es-CO')}`,
+          numericValue: env.smmlvCop,
+          unit: 'COP/mes',
           changePct: null,
-          source: 'Federación Nacional de Cafeteros',
-          status: 'adapter_ready',
+          source: 'Referencia nacional 2026',
+          status: 'statutory',
         },
       ];
     } catch {
-      // Cae suavemente al estado pendiente
+      // Cae suavemente al bloque de respaldo
     }
   }
 
   return [
+    {
+      code: 'SMMLV',
+      name: 'Salario Mínimo 2026',
+      value: `$${env.smmlvCop.toLocaleString('es-CO')}`,
+      numericValue: env.smmlvCop,
+      unit: 'COP/mes',
+      changePct: null,
+      source: 'Referencia nacional 2026',
+      status: 'statutory',
+    },
+    {
+      code: 'UVB',
+      name: 'Unidad de Valor Básico',
+      value: `$${env.uvbCop.toLocaleString('es-CO')}`,
+      numericValue: env.uvbCop,
+      unit: 'COP (base multas)',
+      changePct: null,
+      source: 'Ley 2294 · Referencia 2026',
+      status: 'statutory',
+    },
     {
       code: 'BRENT',
       name: 'Petróleo Brent',
@@ -227,16 +299,6 @@ async function fetchGlobalCommodities() {
       status: 'needs_key',
     },
     {
-      code: 'CAFE',
-      name: 'Café de Colombia',
-      value: 'Fuente FNC',
-      numericValue: null,
-      unit: 'COP/carga 125kg',
-      changePct: null,
-      source: 'Federación Nacional de Cafeteros',
-      status: 'adapter_ready',
-    },
-    {
       code: 'GOLD',
       name: 'Oro Spot',
       value: 'Requiere API key',
@@ -246,17 +308,19 @@ async function fetchGlobalCommodities() {
       source: 'TWELVE_DATA_API_KEY (opcional)',
       status: 'needs_key',
     },
-    {
-      code: 'SPX',
-      name: 'S&P 500',
-      value: 'Requiere API key',
-      numericValue: null,
-      unit: 'pts',
-      changePct: null,
-      source: 'TWELVE_DATA_API_KEY (opcional)',
-      status: 'needs_key',
-    },
   ];
+}
+
+export function getEconomyFreshness() {
+  if (!memorySnapshot) {
+    return { warm: false, trmLive: false, trmValidFrom: null, fetchedAt: null };
+  }
+  return {
+    warm: true,
+    trmLive: Boolean(memorySnapshot.trm?.isLive),
+    trmValidFrom: memorySnapshot.trm?.validFrom || null,
+    fetchedAt: memorySnapshot.fetchedAt,
+  };
 }
 
 export async function getEconomySnapshot({ forceRefresh = false } = {}) {
@@ -266,6 +330,7 @@ export async function getEconomySnapshot({ forceRefresh = false } = {}) {
     if (isDbConnected()) {
       const cached = await EconomicSnapshot.findOne({ key: 'latest' }).lean();
       if (cached && now - new Date(cached.fetchedAt).getTime() < CACHE_TTL_MS) {
+        memorySnapshot = cached;
         return { ...cached, cacheStatus: 'hit-mongo' };
       }
     } else if (memorySnapshot && now - new Date(memorySnapshot.fetchedAt).getTime() < CACHE_TTL_MS) {
@@ -273,10 +338,11 @@ export async function getEconomySnapshot({ forceRefresh = false } = {}) {
     }
   }
 
-  const [trmResult, cryptoResult, globalResult] = await Promise.allSettled([
+  const [trmResult, cryptoResult, globalResult, nationalResult] = await Promise.allSettled([
     fetchOfficialTrm(),
     fetchCrypto(),
     fetchGlobalCommodities(),
+    fetchNationalIndicators(),
   ]);
 
   const trm =
@@ -304,13 +370,14 @@ export async function getEconomySnapshot({ forceRefresh = false } = {}) {
 
   const crypto = cryptoResult.status === 'fulfilled' ? cryptoResult.value : [];
   const globalIndicators = globalResult.status === 'fulfilled' ? globalResult.value : [];
+  const nationalIndicators = nationalResult.status === 'fulfilled' ? nationalResult.value : [];
 
   const payload = {
     key: 'latest',
     trm,
     currencies,
     crypto,
-    nationalIndicators: getNationalIndicatorsReference(),
+    nationalIndicators,
     globalIndicators,
     fetchedAt: new Date(),
   };
