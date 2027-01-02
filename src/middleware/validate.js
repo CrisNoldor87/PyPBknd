@@ -67,6 +67,50 @@ export const upsertRuleBodySchema = z.object({
   dataStatus: z.enum(['verified_decree', 'reference_seed', 'pending_review']).optional(),
 });
 
+export const consultationBodySchema = z.object({
+  caseType: z.enum([
+    'accidente_solo_danos',
+    'accidente_lesionados',
+    'multa_injustificada',
+    'pelea_al_volante',
+    'inmovilizacion_patios',
+    'otro_impase',
+  ]),
+  citySlug: z.string().trim().min(2).max(50).toLowerCase().optional().default('pasto'),
+  description: z
+    .string({ required_error: 'Describe brevemente tu situación para generar la orientación.' })
+    .trim()
+    .min(10, 'Cuéntanos al menos 10 caracteres sobre tu caso para orientarte mejor.')
+    .max(1200, 'La descripción no puede superar 1200 caracteres.'),
+  hasEvidence: z.boolean().optional().default(false),
+  hasInjuries: z.boolean().optional().default(false),
+  isPhotoDetection: z.boolean().optional().default(false),
+  contactName: z.string().trim().max(100).optional().default(''),
+  contactEmail: z.string().trim().email('Correo inválido.').or(z.literal('')).optional().default(''),
+});
+
+export const adWaitlistBodySchema = z.object({
+  businessName: z
+    .string({ required_error: 'Ingresa el nombre de tu negocio o empresa.' })
+    .trim()
+    .min(2, 'El nombre del negocio debe tener al menos 2 caracteres.')
+    .max(120),
+  category: z.enum([
+    'academia_conduccion',
+    'taller_serviteca',
+    'lavadero_detailing',
+    'tramitacion_cda_soat',
+    'gruas_parqueaderos',
+    'repuestos_accesorios',
+    'otro_movilidad',
+  ]),
+  citySlug: z.string().trim().min(2).max(50).toLowerCase().optional().default('pasto'),
+  contactName: z.string().trim().min(2, 'Ingresa tu nombre de contacto.').max(100),
+  phoneOrWhatsapp: z.string().trim().min(7, 'Ingresa un teléfono o WhatsApp válido.').max(40),
+  email: z.string().trim().email('Correo inválido.').or(z.literal('')).optional().default(''),
+  notes: z.string().trim().max(500).optional().default(''),
+});
+
 export function validateQuery(schema) {
   return (req, res, next) => {
     const parsed = schema.safeParse(req.query);

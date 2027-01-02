@@ -11,6 +11,9 @@ import {
   getHolidays,
   getPastoEvents,
   getRegulations,
+  getConsultationGuides,
+  postConsultation,
+  postAdWaitlist,
   upsertRule,
   triggerSync,
 } from '../controllers/infoController.js';
@@ -24,6 +27,8 @@ import {
   scheduleQuerySchema,
   yearParamSchema,
   upsertRuleBodySchema,
+  consultationBodySchema,
+  adWaitlistBodySchema,
 } from '../middleware/validate.js';
 import { isDbConnected } from '../config/db.js';
 import { getBogotaNow } from '../services/pypEngine.js';
@@ -57,6 +62,9 @@ router.get('/holidays/:year', validateParams(yearParamSchema), getHolidays);
 router.get('/events/pasto', getPastoEvents);
 router.get('/pasto/hub', getPastoEvents);
 router.get('/regulations', getRegulations);
+router.get('/consultations/guides', getConsultationGuides);
+router.post('/consultations', validateBody(consultationBodySchema), postConsultation);
+router.post('/ads/waitlist', validateBody(adWaitlistBodySchema), postAdWaitlist);
 
 router.post(
   '/admin/rules',

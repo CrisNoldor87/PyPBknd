@@ -4,6 +4,11 @@ import { getEconomySnapshot } from '../services/economyService.js';
 import { getColombianHolidays } from '../services/holidayService.js';
 import { getPastoHubData } from '../services/pastoHubService.js';
 import { getTrafficRegulationsData } from '../services/regulationsService.js';
+import {
+  getConsultationCatalog,
+  createConsultationReport,
+  registerAdWaitlist,
+} from '../services/consultationService.js';
 import { isDbConnected } from '../config/db.js';
 import { RestrictionRule } from '../models/RestrictionRule.js';
 import { runFullSync } from '../services/syncService.js';
@@ -51,6 +56,28 @@ export async function getPastoEvents(req, res, next) {
 
 export function getRegulations(req, res) {
   res.json(getTrafficRegulationsData());
+}
+
+export function getConsultationGuides(req, res) {
+  res.json(getConsultationCatalog());
+}
+
+export async function postConsultation(req, res, next) {
+  try {
+    const result = await createConsultationReport(req.validatedBody || req.body);
+    res.status(201).json(result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function postAdWaitlist(req, res, next) {
+  try {
+    const result = await registerAdWaitlist(req.validatedBody || req.body);
+    res.status(201).json(result);
+  } catch (error) {
+    next(error);
+  }
 }
 
 export async function upsertRule(req, res, next) {

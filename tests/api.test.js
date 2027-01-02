@@ -123,3 +123,57 @@ test('GET /api/regulations devuelve normatividad 2027, tabla UVB y señales de t
   assert.ok(data.laws.length >= 4);
   assert.ok(data.signs.length >= 16);
 });
+
+test('GET /api/consultations/guides y POST /api/consultations devuelven asesoría normativa y radicado', async () => {
+  const guidesRes = await fetch(`${baseUrl}/api/consultations/guides`);
+  assert.equal(guidesRes.status, 200);
+  const guidesData = await guidesRes.json();
+  assert.equal(guidesData.guides.length, 6);
+
+  // Validación 400 si descripción muy corta
+  const badRes = await fetch(`${baseUrl}/api/consultations`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ caseType: 'multa_injustificada', description: 'hola' }),
+  });
+  assert.equal(badRes.status, 400);
+
+  // Consulta válida
+  const okRes = await fetch(`${baseUrl}/api/consultations`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      caseType: 'multa_injustificada',
+      citySlug: 'pasto',
+      description: 'Recibí una fotomulta sin señalización previa ni notificación a tiempo.',
+      hasEvidence: true,
+      isPhotoDetection: true,
+    }),
+  });
+  assert.equal(okRes.status, 201);
+  const report = await okRes.json();
+  assert.equal(report.ok, true);
+  assert.match(report.ticketCode, /^PYP-2027-/);
+  assert.ok(report.guide.legalBasis.length >= 2);
+  assert.ok(report.tailoredAlerts.length >= 2);
+});
+
+test('POST /api/ads/waitlist registra interés comercial para febrero 2027', async () => {
+  const res = await fetch(`${baseUrl}/api/ads/waitlist`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      businessName: 'Academia ConduPasto CEA',
+      category: 'academia_conduccion',
+      citySlug: 'pasto',
+      contactName: 'Carlos López',
+      phoneOrWhatsapp: '3105551234',
+      email: 'info@condupasto.co',
+    }),
+  });
+  assert.equal(res.status, 201);
+  const data = await res.json();
+  assert.equal(data.ok, true);
+  assert.match(data.referenceCode, /^ADV-2027-/);
+  assert.equal(data.targetLaunch, 'Febrero 2027');
+});
