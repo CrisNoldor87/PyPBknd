@@ -111,6 +111,19 @@ export const adWaitlistBodySchema = z.object({
   notes: z.string().trim().max(500).optional().default(''),
 });
 
+export const trafficReportBodySchema = z.object({
+  title: z.string().trim().min(4, 'Ingresa un título corto del reporte (mín. 4 caracteres).').max(120),
+  category: z.enum(['trancon', 'desfile', 'obra', 'bloqueo', 'alerta']),
+  severity: z.enum(['critico', 'moderado', 'preventivo']).optional().default('moderado'),
+  sector: z.string().trim().min(3, 'Indica el sector o calle en Pasto.').max(120),
+  description: z.string().trim().min(8, 'Describe brevemente la situación vial.').max(500),
+  // Bounding box seguro para el área urbana y accesos de San Juan de Pasto
+  lat: z.coerce.number().min(1.14, 'Coordenada fuera de Pasto').max(1.30, 'Coordenada fuera de Pasto'),
+  lng: z.coerce.number().min(-77.36, 'Coordenada fuera de Pasto').max(-77.20, 'Coordenada fuera de Pasto'),
+  alternateRoute: z.string().trim().max(220).optional().default(''),
+  reporterName: z.string().trim().max(60).optional().default(''),
+});
+
 export function validateQuery(schema) {
   return (req, res, next) => {
     const parsed = schema.safeParse(req.query);

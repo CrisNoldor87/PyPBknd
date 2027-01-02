@@ -177,3 +177,47 @@ test('POST /api/ads/waitlist registra interés comercial para febrero 2027', asy
   assert.match(data.referenceCode, /^ADV-2027-/);
   assert.equal(data.targetLaunch, 'Febrero 2027');
 });
+
+test('GET /api/traffic/pasto y POST /api/traffic/pasto/report devuelven pines de Pasto y aceptan reportes en vivo', async () => {
+  const res = await fetch(`${baseUrl}/api/traffic/pasto`);
+  assert.equal(res.status, 200);
+  const traffic = await res.json();
+  assert.equal(traffic.city.slug, 'pasto');
+  assert.ok(traffic.incidents.length >= 6);
+  assert.ok(traffic.summary.byCategory.obra >= 1);
+  assert.ok(traffic.summary.byCategory.trancon >= 1);
+
+  // Coordenada fuera de Pasto -> 400
+  const bad = await fetch(`${baseUrl}/api/traffic/pasto/report`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      title: 'Trancón prueba',
+      category: 'trancon',
+      sector: 'Bogotá',
+      description: 'Fuera de límites de Pasto',
+      lat: 4.711,
+      lng: -74.072,
+    }),
+  });
+  assert.equal(bad.status, 400);
+
+  // Reporte válido dentro de San Juan de Pasto
+  const ok = await fetch(`${baseUrl}/api/traffic/pasto/report`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      title: 'Congestión fuerte en Parque Nariño',
+      category: 'trancon',
+      severity: 'critico',
+      sector: 'Calle 19 con Carrera 25',
+      description: 'Fila larga por paso lento en semáforo céntrico.',
+      lat: 1.2141,
+      lng: -77.2814,
+    }),
+  });
+  assert.equal(ok.status, 201);
+  const created = await ok.json();
+  assert.equal(created.ok, true);
+  assert.match(created.incident.code, /^LIVE-/);
+});

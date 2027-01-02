@@ -9,6 +9,10 @@ import {
   createConsultationReport,
   registerAdWaitlist,
 } from '../services/consultationService.js';
+import {
+  getPastoLiveTraffic,
+  createPastoTrafficReport,
+} from '../services/trafficService.js';
 import { isDbConnected } from '../config/db.js';
 import { RestrictionRule } from '../models/RestrictionRule.js';
 import { runFullSync } from '../services/syncService.js';
@@ -74,6 +78,24 @@ export async function postConsultation(req, res, next) {
 export async function postAdWaitlist(req, res, next) {
   try {
     const result = await registerAdWaitlist(req.validatedBody || req.body);
+    res.status(201).json(result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getPastoTraffic(req, res, next) {
+  try {
+    const data = await getPastoLiveTraffic();
+    res.json(data);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function postPastoTrafficReport(req, res, next) {
+  try {
+    const result = await createPastoTrafficReport(req.validatedBody || req.body);
     res.status(201).json(result);
   } catch (error) {
     next(error);

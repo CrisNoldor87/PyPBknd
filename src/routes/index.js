@@ -14,6 +14,8 @@ import {
   getConsultationGuides,
   postConsultation,
   postAdWaitlist,
+  getPastoTraffic,
+  postPastoTrafficReport,
   upsertRule,
   triggerSync,
 } from '../controllers/infoController.js';
@@ -29,6 +31,7 @@ import {
   upsertRuleBodySchema,
   consultationBodySchema,
   adWaitlistBodySchema,
+  trafficReportBodySchema,
 } from '../middleware/validate.js';
 import { isDbConnected } from '../config/db.js';
 import { getBogotaNow } from '../services/pypEngine.js';
@@ -65,6 +68,8 @@ router.get('/regulations', getRegulations);
 router.get('/consultations/guides', getConsultationGuides);
 router.post('/consultations', validateBody(consultationBodySchema), postConsultation);
 router.post('/ads/waitlist', validateBody(adWaitlistBodySchema), postAdWaitlist);
+router.get('/traffic/pasto', getPastoTraffic);
+router.post('/traffic/pasto/report', validateBody(trafficReportBodySchema), postPastoTrafficReport);
 
 router.post(
   '/admin/rules',
