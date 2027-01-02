@@ -2,7 +2,9 @@ import mongoose from 'mongoose';
 import { connectDatabase } from '../config/db.js';
 import { City } from '../models/City.js';
 import { RestrictionRule } from '../models/RestrictionRule.js';
+import { LocalEvent } from '../models/LocalEvent.js';
 import { SEED_CITIES, SEED_RULES } from './seedData.js';
+import { SEED_PASTO_EVENTS } from '../services/pastoHubService.js';
 
 async function run() {
   const connected = await connectDatabase();
@@ -27,8 +29,16 @@ async function run() {
     );
   }
 
+  for (const ev of SEED_PASTO_EVENTS) {
+    await LocalEvent.findOneAndUpdate(
+      { citySlug: ev.citySlug, title: ev.title },
+      { $set: ev },
+      { upsert: true, new: true }
+    );
+  }
+
   console.log(
-    `[Seed] Completado: ${SEED_CITIES.length} ciudades y ${SEED_RULES.length} reglas cargadas.`
+    `[Seed] Completado: ${SEED_CITIES.length} ciudades, ${SEED_RULES.length} reglas y ${SEED_PASTO_EVENTS.length} eventos de Pasto cargados.`
   );
   await mongoose.disconnect();
 }

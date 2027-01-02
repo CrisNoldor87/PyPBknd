@@ -2,8 +2,9 @@ import { getCityBySlug, invalidateDataCache } from '../services/dataRepository.j
 import { getWeatherForCity } from '../services/weatherService.js';
 import { getEconomySnapshot } from '../services/economyService.js';
 import { getColombianHolidays } from '../services/holidayService.js';
+import { getPastoHubData } from '../services/pastoHubService.js';
+import { getTrafficRegulationsData } from '../services/regulationsService.js';
 import { isDbConnected } from '../config/db.js';
-import { LocalEvent } from '../models/LocalEvent.js';
 import { RestrictionRule } from '../models/RestrictionRule.js';
 import { runFullSync } from '../services/syncService.js';
 
@@ -41,22 +42,15 @@ export function getHolidays(req, res) {
 
 export async function getPastoEvents(req, res, next) {
   try {
-    if (isDbConnected()) {
-      const events = await LocalEvent.find({ citySlug: 'pasto', isActive: true })
-        .sort({ startsAt: 1 })
-        .limit(20)
-        .lean();
-      return res.json({ phase: 2, citySlug: 'pasto', events });
-    }
-    return res.json({
-      phase: 2,
-      citySlug: 'pasto',
-      message: 'Módulo preparado para Fase 2: agenda cultural, movilidad y servicios locales de Pasto.',
-      events: [],
-    });
+    const hub = await getPastoHubData();
+    return res.json(hub);
   } catch (error) {
     next(error);
   }
+}
+
+export function getRegulations(req, res) {
+  res.json(getTrafficRegulationsData());
 }
 
 export async function upsertRule(req, res, next) {

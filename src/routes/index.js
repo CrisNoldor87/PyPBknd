@@ -10,6 +10,7 @@ import {
   getEconomy,
   getHolidays,
   getPastoEvents,
+  getRegulations,
   upsertRule,
   triggerSync,
 } from '../controllers/infoController.js';
@@ -54,6 +55,8 @@ router.get('/weather/:slug', getWeather);
 router.get('/economy', getEconomy);
 router.get('/holidays/:year', validateParams(yearParamSchema), getHolidays);
 router.get('/events/pasto', getPastoEvents);
+router.get('/pasto/hub', getPastoEvents);
+router.get('/regulations', getRegulations);
 
 router.post(
   '/admin/rules',

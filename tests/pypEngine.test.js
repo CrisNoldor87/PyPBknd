@@ -50,7 +50,21 @@ test('Pasto (Decreto 0243): rotación semanal, sábado espejo, festivos y salto 
   assert.deepEqual(evaluateRuleForDate(pastoParticular, '2026-12-30').restrictedDigits, [0, 1]);
   assert.deepEqual(evaluateRuleForDate(pastoParticular, '2026-12-31').restrictedDigits, [2, 3]);
   assert.equal(evaluateRuleForDate(pastoParticular, '2027-01-01').statusCode, 'EXEMPT_HOLIDAY');
-  assert.deepEqual(evaluateRuleForDate(pastoParticular, '2027-01-02').restrictedDigits, [6, 7]);
+
+  // Decreto 0247: sábados 2 y 9 de enero 2027 suspendidos; inicia sábado 16 ene 2027
+  assert.equal(evaluateRuleForDate(pastoParticular, '2027-01-02').statusCode, 'SUSPENDED');
+  assert.equal(evaluateRuleForDate(pastoParticular, '2027-01-09').statusCode, 'SUSPENDED');
+  assert.equal(evaluateRuleForDate(pastoParticular, '2027-01-16').applies, true);
+  assert.deepEqual(evaluateRuleForDate(pastoParticular, '2027-01-16').restrictedDigits, [0, 1]);
+});
+
+test('Rotaciones 1S 2027 verificadas para Cali e Ibagué', () => {
+  const cali = SEED_RULES.find((r) => r.citySlug === 'cali');
+  const ibague = SEED_RULES.find((r) => r.citySlug === 'ibague');
+
+  // Lunes 4 de enero 2027
+  assert.deepEqual(evaluateRuleForDate(cali, '2027-01-04').restrictedDigits, [7, 8]);
+  assert.deepEqual(evaluateRuleForDate(ibague, '2027-01-04').restrictedDigits, [4, 5]);
 });
 
 test('Bogotá: regla par/impar según día calendario (incluyendo día 31 y festivo 1 enero)', () => {
@@ -112,7 +126,15 @@ test('checkPlateAgainstRule devuelve multa C.14 calculada en COP y valida placas
 
   const valid = checkPlateAgainstRule(pastoParticular, 'PQR128', '2026-12-29');
   assert.equal(valid.valid, true);
+  assert.equal(valid.inputMode, 'full_plate');
   assert.equal(valid.isRestricted, true);
   assert.equal(valid.penaltyEstimate.code, 'C.14');
-  assert.ok(valid.penaltyEstimate.estimatedCop > 500000);
+  assert.equal(valid.penaltyEstimate.estimatedCop, 671400);
+
+  // Modo solo último dígito
+  const singleDigit = checkPlateAgainstRule(pastoParticular, '8', '2026-12-29');
+  assert.equal(singleDigit.valid, true);
+  assert.equal(singleDigit.inputMode, 'digit');
+  assert.equal(singleDigit.digitEvaluated, 8);
+  assert.equal(singleDigit.isRestricted, true);
 });

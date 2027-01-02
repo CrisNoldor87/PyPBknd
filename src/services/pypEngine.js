@@ -168,7 +168,7 @@ function computeLiveWindowStatus(timeWindows, dateStr, nowInfo, hasDigits) {
 }
 
 export function computeC14PenaltyEstimate() {
-  const estimatedCop = Math.round(env.c14UvbFactor * env.uvbCop);
+  const estimatedCop = Math.round((env.c14UvbFactor * env.uvbCop) / 100) * 100;
   const discount50Cop = Math.round(estimatedCop * 0.5);
   const discount25Cop = Math.round(estimatedCop * 0.75);
   return {
@@ -179,7 +179,7 @@ export function computeC14PenaltyEstimate() {
     estimatedCop,
     discount50Cop,
     discount25Cop,
-    note: `Comparendo C.14 (~$${estimatedCop.toLocaleString('es-CO')} COP, equivalente a ${env.c14UvbFactor} UVB) e inmovilización del vehículo según el Código Nacional de Tránsito.`,
+    note: `Comparendo C.14 (~$${estimatedCop.toLocaleString('es-CO')} COP, equivalente a ${env.c14UvbFactor} UVB 2027) e inmovilización del vehículo según el Código Nacional de Tránsito.`,
   };
 }
 
@@ -333,6 +333,7 @@ export function checkPlateAgainstRule(rule, plate, dateStr = null, nowInfo = get
   return {
     valid: true,
     plate: cleaned,
+    inputMode: cleaned.length === 1 ? 'digit' : 'full_plate',
     digitEvaluated: digit,
     digitPosition: rule.digitPosition || 'last',
     isRestricted,

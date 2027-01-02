@@ -101,3 +101,25 @@ test('parseBanrepSdmxSeries extrae correctamente observación SDMX XML', () => {
   const parsed = parseBanrepSdmxSeries(sampleXml, { FREQ: 'D', UNIT_MEASURE: 'PA' });
   assert.deepEqual(parsed, { period: '2026-12-29', numericValue: 12.5 });
 });
+
+test('GET /api/pasto/hub expone eventos del Carnaval 2027, corredores y servicios', async () => {
+  const res = await fetch(`${baseUrl}/api/pasto/hub`);
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.phase, 2);
+  assert.equal(data.citySlug, 'pasto');
+  assert.ok(data.events.length >= 5);
+  assert.ok(data.corridors.length >= 3);
+  assert.ok(data.services.length >= 3);
+});
+
+test('GET /api/regulations devuelve normatividad 2027, tabla UVB y señales de tránsito', async () => {
+  const res = await fetch(`${baseUrl}/api/regulations`);
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.year, 2027);
+  assert.equal(data.uvbCop, 12840);
+  assert.equal(data.c14.estimatedCop, 671400);
+  assert.ok(data.laws.length >= 4);
+  assert.ok(data.signs.length >= 16);
+});
